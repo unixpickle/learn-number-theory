@@ -105,7 +105,7 @@ public struct ModInt<I: Integer>: ModIntImpl {
   public let modulus: I
 
   public init(value: I, modulus: I) {
-    self.value = value
+    self.value = value.positiveModulus(modulus)
     self.modulus = modulus
   }
 }
@@ -125,12 +125,12 @@ public struct ModPrime<I: Integer>: ModIntImpl {
 
   public init(value: I, modulus: I) {
     precondition(modulus > 1)
-    self.value = value
+    self.value = value.positiveModulus(modulus)
     self.modulus = modulus
   }
 
   /// Find the multiplicative inverse for the number.
-  public func invert(algorithm: PrimeModInverseAlgorithm) -> Self {
+  public func invert(algorithm: PrimeModInverseAlgorithm = .extendedEuclid) -> Self {
     switch algorithm {
     case .general(let baseAlg):
       guard let result = maybeInvert(algorithm: baseAlg) else {
@@ -179,6 +179,8 @@ public struct ModPrime<I: Integer>: ModIntImpl {
   public func sqrt() -> Self? {
     if modulus == 2 {
       return self
+    } else if value == 0 {
+      return self
     }
 
     var oddComponent = modulus - 1
@@ -197,7 +199,9 @@ public struct ModPrime<I: Integer>: ModIntImpl {
     // This is only true if a is square, otherwise it would be negative one.
     let tTest = t.pow(1 << (evenPowers - 1))
     if tTest.value != 1 {
-      assert(tTest.value == modulus - 1, "non-square should give -1 for Euler criterion")
+      assert(
+        tTest.value == modulus - 1,
+        "non-square should give -1 for Euler criterion but got \(tTest.value) mod \(modulus)")
       return nil
     }
 

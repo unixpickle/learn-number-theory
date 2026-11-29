@@ -1,3 +1,4 @@
+import Foundation
 import NumberTheory
 import Testing
 
@@ -53,5 +54,23 @@ func testIntModMulType<I: FixedWidthInteger, I2: FixedWidthInteger>(
         #expect(actual == expected)
       }
     }
+  }
+}
+
+@Test func testIntCeilSqrt() {
+  testIntCeilSqrtType(Int8.self)
+  testIntCeilSqrtType(Int16.self)
+  testIntCeilSqrtType(Int32.self)
+  testIntCeilSqrtType(Int64.self)
+  testIntCeilSqrtType(Int.self)
+}
+
+func testIntCeilSqrtType<I: FixedWidthInteger>(_ t: I.Type) where I: Integer {
+  var arr = [I.max, I.max - 1, I.max / 2, I.max / 2 - 1]
+  arr.append(contentsOf: 0..<127)
+  for i in arr {
+    let expected = I(exactly: ceil(Double(i).squareRoot()))!
+    let actual = I(exactly: i)!.ceilSqrt()
+    #expect(expected == actual)
   }
 }

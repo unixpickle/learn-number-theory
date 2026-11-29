@@ -4,6 +4,10 @@ public protocol Integer: SignedInteger where Stride: SignedInteger {
   func positiveModulus(_ modulus: Self) -> Self
 
   func randomBelow() -> Self
+
+  /// Compute the ceiling of the square root, only to be called on
+  /// non-negative values.
+  func ceilSqrt() -> Self
 }
 
 extension Integer {
@@ -44,6 +48,31 @@ extension Integer where Self: FixedWidthInteger {
     let (high, low) = x.multipliedFullWidth(by: y)
     let remainder = modulus.dividingFullWidth((high, low)).remainder
     return remainder
+  }
+
+  public func ceilSqrt() -> Self {
+    if self < 0 {
+      fatalError("negative square root")
+    } else if self == 0 || self == 1 {
+      return self
+    }
+    // For now we brute force with overflow-aware binary search.
+    var low: Self = 0
+    var high = self
+    while low + 1 < high {
+      let mid = low + (high - low) / 2
+      let product = mid.multipliedFullWidth(by: mid)
+      if product.high != 0 {
+        high = mid
+      } else if product.low == self {
+        return mid
+      } else if product.low < self {
+        low = mid
+      } else {
+        high = mid
+      }
+    }
+    return high
   }
 }
 
@@ -423,5 +452,27 @@ public struct BigInt: Integer {
 
   public static func multiply(_ x: Self, _ y: Self, modulus: Self) -> Self {
     return (x * y) % modulus
+  }
+
+  public func ceilSqrt() -> Self {
+    if self < 0 {
+      fatalError("negative square root")
+    } else if self == 0 || self == 1 {
+      return self
+    }
+    var low: Self = 0
+    var high = self
+    while low + 1 < high {
+      let mid = low + (high - low) / 2
+      let product = mid * mid
+      if product == self {
+        return mid
+      } else if product < self {
+        low = mid
+      } else {
+        high = mid
+      }
+    }
+    return high
   }
 }
