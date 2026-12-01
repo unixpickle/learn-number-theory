@@ -84,7 +84,7 @@ extension ModIntImpl {
   }
 
   /// Raise the number to a non-negative power.
-  public func pow(_ x: I) -> Self {
+  public func pow<I1: Integer>(_ x: I1) -> Self {
     precondition(x >= 0)
     var result = with(value: 1)
     var remaining = x

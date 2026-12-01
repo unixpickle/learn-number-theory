@@ -25,3 +25,30 @@ func naiveDivide(sieve: QuadraticSieve<Int>, block: inout QuadraticSieve<Int>.Si
     }
   }
 }
+
+@Test func testQuadraticSievePreCheck() {
+  for number in [11 * 15, 199 * 199, 199 * 199 * 199, 199 * 199 * 199 * 199 * 199] {
+    let s = QuadraticSieve(modulus: number, bound: 50)
+    let x = s.preCheck()
+    #expect(x != nil, "pre-check did not find factor")
+    if let factor = x {
+      #expect(factor > 0 && factor < number && number % factor == 0, "failed to pre-check factor")
+    }
+  }
+
+  for number in [59 * 199, 199] {
+    let s = QuadraticSieve(modulus: number, bound: 50)
+    #expect(s.preCheck() == nil)
+  }
+}
+
+@Test func testQuadraticSieveSimpleFactor() {
+  for number in [11 * 15, 119 * 53, 1223 * 199 * 199, 1223 * 1151, 2_147_483_647 * 2_147_483_629] {
+    let s = QuadraticSieve(modulus: number)
+    let x = s.run()
+    #expect(x != nil, "did not find factor for \(number)")
+    if let factor = x {
+      #expect(factor > 0 && factor < number && number % factor == 0, "failed to find factor")
+    }
+  }
+}

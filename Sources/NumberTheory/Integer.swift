@@ -8,6 +8,9 @@ public protocol Integer: SignedInteger where Stride: SignedInteger {
   /// Compute the ceiling of the square root, only to be called on
   /// non-negative values.
   func ceilSqrt() -> Self
+
+  /// Compute the ceiling of the Nth root for non-negative values.
+  func ceilNthRoot(n: Self) -> Self
 }
 
 extension Integer {
@@ -51,8 +54,12 @@ extension Integer where Self: FixedWidthInteger {
   }
 
   public func ceilSqrt() -> Self {
+    ceilNthRoot(n: 2)
+  }
+
+  public func ceilNthRoot(n: Self) -> Self {
     if self < 0 {
-      fatalError("negative square root")
+      fatalError("negative N-th root is unsupported")
     } else if self == 0 || self == 1 {
       return self
     }
@@ -61,12 +68,31 @@ extension Integer where Self: FixedWidthInteger {
     var high = self
     while low + 1 < high {
       let mid = low + (high - low) / 2
-      let product = mid.multipliedFullWidth(by: mid)
-      if product.high != 0 {
+
+      var product = mid
+      var carried = false
+      for _ in 1..<n {
+        let p = product.multipliedFullWidth(by: mid)
+        if p.high != 0 {
+          // If we overflow in the multiplication, then there's no way
+          // this is lower than or equal to the sqrt.
+          carried = true
+          break
+        }
+        guard let value = Self(exactly: p.low) else {
+          carried = true
+          break
+        }
+        product = value
+      }
+      if carried {
         high = mid
-      } else if product.low == self {
+        continue
+      }
+
+      if product == self {
         return mid
-      } else if product.low < self {
+      } else if product < self {
         low = mid
       } else {
         high = mid
@@ -455,8 +481,12 @@ public struct BigInt: Integer {
   }
 
   public func ceilSqrt() -> Self {
+    ceilNthRoot(n: 2)
+  }
+
+  public func ceilNthRoot(n: Self) -> Self {
     if self < 0 {
-      fatalError("negative square root")
+      fatalError("negative N-th root is unsupported")
     } else if self == 0 || self == 1 {
       return self
     }
@@ -464,7 +494,10 @@ public struct BigInt: Integer {
     var high = self
     while low + 1 < high {
       let mid = low + (high - low) / 2
-      let product = mid * mid
+      var product = mid
+      for _ in 1..<n {
+        product *= mid
+      }
       if product == self {
         return mid
       } else if product < self {
