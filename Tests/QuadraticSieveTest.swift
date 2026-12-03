@@ -52,3 +52,14 @@ func naiveDivide(sieve: QuadraticSieve<Int>, block: inout QuadraticSieve<Int>.Si
     }
   }
 }
+
+@Test func testQuadraticSieveLargeFactor() {
+  let a: BigInt = 4_294_967_311
+  let b: BigInt = 4_321_794_299
+  let s = QuadraticSieve(modulus: a * b)
+  let x = s.run()
+  #expect(x != nil, "did not find factor")
+  if let factor = x {
+    #expect(factor == a || factor == b, "failed to find factor")
+  }
+}

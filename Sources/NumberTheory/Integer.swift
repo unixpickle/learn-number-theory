@@ -109,14 +109,14 @@ extension Int32: Integer {}
 extension Int64: Integer {}
 
 public struct BigInt: Integer {
-  // Each digit is in the range [0, 2^16) starting with the least
+  // Each digit is in the range [0, 2^32) starting with the least
   // significant digit.
-  public let digits: [UInt16]
+  public let digits: [UInt32]
 
   /// True for negative values. Zero always has an empty digit array and a false sign.
   public let sign: Bool
 
-  public init(digits: [UInt16], sign: Bool) {
+  public init(digits: [UInt32], sign: Bool) {
     var digits = digits
     while digits.last == 0 {
       digits.removeLast()
@@ -127,12 +127,12 @@ public struct BigInt: Integer {
 
   public static func + (lhs: BigInt, rhs: BigInt) -> BigInt {
     if lhs.sign == rhs.sign {
-      var carry: UInt16 = 0
-      var result = [UInt16]()
+      var carry: UInt32 = 0
+      var result = [UInt32]()
       for i in 0..<Swift.max(lhs.digits.count, rhs.digits.count) {
-        let sum = UInt32(carry) + UInt32(lhs.digit(at: i)) + UInt32(rhs.digit(at: i))
-        carry = UInt16(sum / 0x10000)
-        result.append(UInt16(sum % 0x10000))
+        let sum = UInt64(carry) + UInt64(lhs.digit(at: i)) + UInt64(rhs.digit(at: i))
+        carry = UInt32(sum / 0x1_0000_0000)
+        result.append(UInt32(sum % 0x1_0000_0000))
       }
       if carry != 0 {
         result.append(carry)
@@ -158,18 +158,18 @@ public struct BigInt: Integer {
     guard !lhs.digits.isEmpty && !rhs.digits.isEmpty else {
       return BigInt(digits: [], sign: false)
     }
-    var result = [UInt16](repeating: 0, count: lhs.digits.count + rhs.digits.count)
+    var result = [UInt32](repeating: 0, count: lhs.digits.count + rhs.digits.count)
     for i in lhs.digits.indices {
-      var carry: UInt32 = 0
+      var carry: UInt64 = 0
       for j in rhs.digits.indices {
-        // The product, existing digit, and carry together fit in UInt32.
+        // The product, existing digit, and carry together fit in UInt64.
         let product =
-          UInt32(lhs.digits[i]) * UInt32(rhs.digits[j])
-          + UInt32(result[i + j]) + carry
-        result[i + j] = UInt16(product % 0x10000)
-        carry = product / 0x10000
+          UInt64(lhs.digits[i]) * UInt64(rhs.digits[j])
+          + UInt64(result[i + j]) + carry
+        result[i + j] = UInt32(product % 0x1_0000_0000)
+        carry = product / 0x1_0000_0000
       }
-      result[i + rhs.digits.count] = UInt16(carry)
+      result[i + rhs.digits.count] = UInt32(carry)
     }
     return BigInt(digits: result, sign: lhs.sign != rhs.sign)
   }
@@ -195,7 +195,7 @@ public struct BigInt: Integer {
     return lhs.sign ? rhs.magnitudeIsLess(than: lhs) : lhs.magnitudeIsLess(than: rhs)
   }
 
-  private func digit(at index: Int) -> UInt16 {
+  private func digit(at index: Int) -> UInt32 {
     index < digits.count ? digits[index] : 0
   }
 
@@ -207,16 +207,16 @@ public struct BigInt: Integer {
   }
 
   // Requires self's magnitude to be at least other's magnitude.
-  private func subtractMagnitude(_ other: BigInt) -> [UInt16] {
-    var result = [UInt16]()
-    var borrow: Int32 = 0
+  private func subtractMagnitude(_ other: BigInt) -> [UInt32] {
+    var result = [UInt32]()
+    var borrow: Int64 = 0
     for i in digits.indices {
-      var difference = Int32(digits[i]) - Int32(other.digit(at: i)) - borrow
+      var difference = Int64(digits[i]) - Int64(other.digit(at: i)) - borrow
       borrow = difference < 0 ? 1 : 0
       if difference < 0 {
-        difference += 0x10000
+        difference += 0x1_0000_0000
       }
-      result.append(UInt16(difference))
+      result.append(UInt32(difference))
     }
     return result
   }
@@ -229,33 +229,93 @@ public struct BigInt: Integer {
       return (BigInt(digits: [], sign: false), self)
     }
 
-    var quotient = [UInt16](repeating: 0, count: digits.count)
-    var remainder = BigInt(digits: [], sign: false)
-    // Binary long division: bring down one bit at a time. The previous
-    // remainder is smaller than the divisor, so at most one subtraction is needed.
-    for i in digits.indices.reversed() {
-      for bit in (0..<16).reversed() {
-        var shifted = remainder.digits
-        var carry = UInt32((digits[i] >> bit) & 1)
-        for j in shifted.indices {
-          let digit = UInt32(shifted[j]) * 2 + carry
-          shifted[j] = UInt16(digit % 0x10000)
-          carry = digit / 0x10000
-        }
-        if carry != 0 {
-          shifted.append(UInt16(carry))
-        }
-        remainder = BigInt(digits: shifted, sign: false)
-        if !remainder.magnitudeIsLess(than: divisor) {
-          remainder = BigInt(digits: remainder.subtractMagnitude(divisor), sign: false)
-          quotient[i] |= UInt16(1) << bit
-        }
+    // Knuth's Algorithm D in base 2^32. Normalize so the divisor's top
+    // digit is at least half the base, bounding quotient-estimate corrections.
+    let base: UInt64 = 0x1_0000_0000
+    let n = divisor.digits.count
+    let shift = divisor.digits[n - 1].leadingZeroBitCount
+    // Array slices would copy on mutation while sharing storage. Borrow two
+    // disjoint, zero-based buffer views instead, keeping one scratch allocation.
+    var scratch = [UInt32](repeating: 0, count: n + digits.count + 1)
+    return scratch.withUnsafeMutableBufferPointer { buffer in
+      let v = UnsafeMutableBufferPointer(rebasing: buffer[..<n])
+      let u = UnsafeMutableBufferPointer(rebasing: buffer[n...])
+      var carry: UInt64 = 0
+      for i in v.indices {
+        let shifted = (UInt64(divisor.digits[i]) << shift) | carry
+        v[i] = UInt32(truncatingIfNeeded: shifted)
+        carry = shifted >> 32
       }
+      carry = 0
+      for i in digits.indices {
+        let shifted = (UInt64(digits[i]) << shift) | carry
+        u[i] = UInt32(truncatingIfNeeded: shifted)
+        carry = shifted >> 32
+      }
+      u[digits.count] = UInt32(carry)
+
+      let top = UInt64(v[n - 1])
+      var quotient = [UInt32](repeating: 0, count: digits.count - n + 1)
+      for j in quotient.indices.reversed() {
+        let high = UInt64(u[j + n])
+        let low = UInt64(u[j + n - 1])
+        var estimate: UInt64
+        var residual: UInt64
+        if high == top {
+          // The two-digit estimate can exceed one digit; cap it at base - 1.
+          estimate = base - 1
+          residual = low + top
+        } else {
+          let numerator = high * base + low
+          estimate = numerator / top
+          residual = numerator % top
+        }
+        // A one-digit divisor uses the same loop, with an exact estimate.
+        if n > 1 {
+          while residual < base
+            && estimate * UInt64(v[n - 2]) > residual * base + UInt64(u[j + n - 2])
+          {
+            estimate -= 1
+            residual += top
+          }
+        }
+
+        // Subtract estimate * v in place. Each product plus borrow fits in UInt64.
+        var borrow: UInt64 = 0
+        for i in 0..<n {
+          let product = estimate * UInt64(v[i]) + borrow
+          let digit = UInt64(u[j + i])
+          let productLow = product & (base - 1)
+          u[j + i] = UInt32(truncatingIfNeeded: digit &- productLow)
+          borrow = (product >> 32) + (digit < productLow ? 1 : 0)
+        }
+        let negative = UInt64(u[j + n]) < borrow
+        u[j + n] = UInt32(truncatingIfNeeded: UInt64(u[j + n]) &- borrow)
+        if negative {
+          // The estimate was still one too large. Decrement and add v back.
+          estimate -= 1
+          carry = 0
+          for i in 0..<n {
+            let sum = UInt64(u[j + i]) + UInt64(v[i]) + carry
+            u[j + i] = UInt32(truncatingIfNeeded: sum)
+            carry = sum >> 32
+          }
+          u[j + n] = UInt32(truncatingIfNeeded: UInt64(u[j + n]) + carry)
+        }
+        quotient[j] = UInt32(estimate)
+      }
+
+      // Undo normalization on the remaining low n digits.
+      var remainder = [UInt32](repeating: 0, count: n)
+      for i in remainder.indices {
+        remainder[i] = UInt32(
+          truncatingIfNeeded: (UInt64(u[i]) >> shift) | (UInt64(u[i + 1]) << (32 - shift)))
+      }
+      return (
+        BigInt(digits: quotient, sign: sign != divisor.sign),
+        BigInt(digits: remainder, sign: sign)
+      )
     }
-    return (
-      BigInt(digits: quotient, sign: sign != divisor.sign),
-      BigInt(digits: remainder.digits, sign: sign)
-    )
   }
 
   public typealias Magnitude = BigInt
@@ -291,14 +351,14 @@ public struct BigInt: Integer {
   public init<T: BinaryFloatingPoint>(_ source: T) {
     precondition(source.isFinite, "Cannot convert a non-finite value to BigInt")
     var value = source.magnitude.rounded(.towardZero)
-    var digits = [UInt16]()
+    var digits = [UInt32]()
     // Extract bits directly so conversion also works beyond machine-integer
     // limits and for floating-point types with a small exponent range.
     while value != 0 {
-      var digit: UInt16 = 0
-      for bit in 0..<16 {
+      var digit: UInt32 = 0
+      for bit in 0..<32 {
         if value.truncatingRemainder(dividingBy: 2) != 0 {
-          digit |= UInt16(1) << bit
+          digit |= UInt32(1) << bit
         }
         value = (value / 2).rounded(.towardZero)
       }
@@ -321,24 +381,24 @@ public struct BigInt: Integer {
   /// The minimum two's-complement width, including a sign bit (one bit for zero).
   public var bitWidth: Int {
     guard let last = digits.last else { return 1 }
-    let magnitudeWidth = (digits.count - 1) * 16 + 16 - last.leadingZeroBitCount
+    let magnitudeWidth = (digits.count - 1) * 32 + 32 - last.leadingZeroBitCount
     // Negative powers of two need no additional sign bit.
     return magnitudeWidth + (sign && trailingZeroBitCount == magnitudeWidth - 1 ? 0 : 1)
   }
 
   public var trailingZeroBitCount: Int {
     for (i, digit) in digits.enumerated() where digit != 0 {
-      return i * 16 + digit.trailingZeroBitCount
+      return i * 32 + digit.trailingZeroBitCount
     }
     return bitWidth
   }
 
   /// Little-endian two's-complement words, sign-extended through the last word.
   public var words: [UInt] {
-    let digitsPerWord = UInt.bitWidth / 16
+    let digitsPerWord = UInt.bitWidth / 32
     var result = [UInt](repeating: 0, count: (bitWidth - 1) / UInt.bitWidth + 1)
     for (i, digit) in digits.enumerated() {
-      result[i / digitsPerWord] |= UInt(digit) << ((i % digitsPerWord) * 16)
+      result[i / digitsPerWord] |= UInt(digit) << ((i % digitsPerWord) * 32)
     }
     if sign {
       Self.negateWords(&result)
@@ -399,10 +459,10 @@ public struct BigInt: Integer {
   }
 
   private init(magnitudeWords: [UInt], sign: Bool) {
-    var digits = [UInt16]()
+    var digits = [UInt32]()
     for word in magnitudeWords {
-      for offset in stride(from: 0, to: UInt.bitWidth, by: 16) {
-        digits.append(UInt16(truncatingIfNeeded: word >> offset))
+      for offset in stride(from: 0, to: UInt.bitWidth, by: 32) {
+        digits.append(UInt32(truncatingIfNeeded: word >> offset))
       }
     }
     self.init(digits: digits, sign: sign)
@@ -440,29 +500,29 @@ public struct BigInt: Integer {
       precondition(!left, "Shift count is too large to represent in memory")
       return sign ? -1 : 0
     }
-    let wholeDigits = amount / 16
-    let bits = amount % 16
+    let wholeDigits = amount / 32
+    let bits = amount % 32
     if left {
-      var result = [UInt16](repeating: 0, count: wholeDigits)
-      var carry: UInt32 = 0
+      var result = [UInt32](repeating: 0, count: wholeDigits)
+      var carry: UInt64 = 0
       for digit in digits {
-        let shifted = (UInt32(digit) << bits) | carry
-        result.append(UInt16(truncatingIfNeeded: shifted))
-        carry = shifted >> 16
+        let shifted = (UInt64(digit) << bits) | carry
+        result.append(UInt32(truncatingIfNeeded: shifted))
+        carry = shifted >> 32
       }
       if carry != 0 {
-        result.append(UInt16(carry))
+        result.append(UInt32(carry))
       }
       return BigInt(digits: result, sign: sign)
     }
 
     guard amount < bitWidth else { return sign ? -1 : 0 }
     var result = Array(digits.dropFirst(wholeDigits))
-    var carry: UInt16 = 0
+    var carry: UInt32 = 0
     for i in result.indices.reversed() {
       let digit = result[i]
       result[i] = (digit >> bits) | carry
-      carry = UInt16(truncatingIfNeeded: UInt32(digit) << (16 - bits))
+      carry = UInt32(truncatingIfNeeded: UInt64(digit) << (32 - bits))
     }
     var magnitude = BigInt(digits: result, sign: false)
     // Arithmetic right shift rounds negative values down, unlike division.

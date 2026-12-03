@@ -31,13 +31,26 @@ public struct QuadraticSieve<I: Integer> {
   public let modulus: I
   public let delta: I  // ceil(sqrt(modulus))
   public let bound: Int
-  public let basisPrimes: [I]
+  public let basisPrimes: [Int]
+  public let basisPrimeSqrts: [Int: Int]
 
   public init(modulus: I, bound: Int? = nil) {
     self.modulus = modulus
     self.delta = modulus.ceilSqrt()
     self.bound = bound ?? defaultBound(modulus)
-    self.basisPrimes = listPrimes(upTo: self.bound).map { I(exactly: $0)! }
+
+    // We only use primes that could ever divide x^2 - N, which means
+    // only primes which have a square-root.
+    let allPrimes = listPrimes(upTo: self.bound)
+    let primesWithSqrts = allPrimes.compactMap { prime in
+      if let value = ModPrime(value: modulus, modulus: I(exactly: prime)!).sqrt()?.value {
+        (prime, Int(value))
+      } else {
+        nil
+      }
+    }
+    basisPrimes = primesWithSqrts.map { $0.0 }
+    basisPrimeSqrts = Dictionary(uniqueKeysWithValues: primesWithSqrts)
   }
 
   /// Run attempts to run the full pipeline, including preCheck(), to find a
@@ -58,8 +71,8 @@ public struct QuadraticSieve<I: Integer> {
   /// If we find a factor from one of those two checks, returns it.
   public func preCheck() -> I? {
     for prime in basisPrimes {
-      if modulus % prime == 0 {
-        return prime
+      if modulus % I(exactly: prime)! == 0 {
+        return I(exactly: prime)
       }
     }
 
@@ -122,7 +135,7 @@ public struct QuadraticSieve<I: Integer> {
       // Compute sqrt(Q) mod modulus
       var sqrtQ = ModInt(value: 1, modulus: modulus)
       for (prime, exponent) in zip(basisPrimes, totalFactors) {
-        sqrtQ = sqrtQ * ModInt(value: prime, modulus: modulus).pow(exponent / 2)
+        sqrtQ = sqrtQ * ModInt(value: I(exactly: prime)!, modulus: modulus).pow(exponent / 2)
       }
 
       if sqrtQ != zProduct && sqrtQ != -zProduct {
@@ -146,9 +159,14 @@ public struct QuadraticSieve<I: Integer> {
     var smooth = smooth
     return basisPrimes.map { prime in
       var n = 0
-      while smooth % prime == 0 {
-        smooth = smooth / prime
+      let primeI = I(exactly: prime)!
+      while true {
+        let (quotient, remainder) = smooth.quotientAndRemainder(dividingBy: primeI)
+        if remainder != 0 {
+          break
+        }
         n += 1
+        smooth = quotient
       }
       return n
     }
@@ -175,17 +193,15 @@ public struct QuadraticSieve<I: Integer> {
   }
 
   /// The factors may already have other primes divided out.
-  private func divideOnePrime(block: inout SieveBlock, prime: I) {
-    assert(modulus % prime != 0, "prime \(prime) already divides modulus \(modulus)")
-    guard let sqrtValue = ModPrime(value: modulus, modulus: prime).sqrt()?.value else {
-      // This prime cannot ever divide (block.start+delta)^2 - N
-      return
-    }
+  private func divideOnePrime(block: inout SieveBlock, prime: Int) {
+    let primeI = I(exactly: prime)!
+    assert(modulus % primeI != 0, "prime \(prime) already divides modulus \(modulus)")
+    let sqrtValue = basisPrimeSqrts[prime]!
 
     // Our block starts at block.start + delta, and we want to go in strides of
     // p and hit both sqrtValue and -sqrtValue.
-    let startOffset = I.add(block.start, delta, modulus: prime)
-    let end = I(exactly: block.count)!
+    let startOffset = Int(I.add(block.start, delta, modulus: I(exactly: prime)!))
+    let end = block.count
     var i = -startOffset
 
     while i < end {
@@ -195,8 +211,14 @@ public struct QuadraticSieve<I: Integer> {
           continue
         }
         let idx = Int(x)
-        while block.remaining[idx] % prime == 0 {
-          block.remaining[idx] /= prime
+        while true {
+          let (quotient, remainder) = block.remaining[idx].quotientAndRemainder(
+            dividingBy: primeI
+          )
+          if remainder != 0 {
+            break
+          }
+          block.remaining[idx] = quotient
         }
       }
       i += prime

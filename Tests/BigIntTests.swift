@@ -4,7 +4,7 @@ import Testing
 @Test func bigIntNormalizesDigitsAndZero() {
   #expect(BigInt(digits: [1, 0, 0], sign: false) == BigInt(1))
   #expect(BigInt(digits: [1, 0, 0], sign: true) == BigInt(-1))
-  for digits: [UInt16] in [[], [0], [0, 0, 0]] {
+  for digits: [UInt32] in [[], [0], [0, 0, 0]] {
     let zero = BigInt(digits: digits, sign: true)
     #expect(zero.digits.isEmpty)
     #expect(!zero.sign)
@@ -83,18 +83,18 @@ private func checkAgainstInt(_ a: Int, _ b: Int) {
 }
 
 @Test func bigIntLongCarryAndBorrow() {
-  let ones = BigInt(digits: [UInt16](repeating: .max, count: 16), sign: false)
-  let power = BigInt(digits: [UInt16](repeating: 0, count: 16) + [1], sign: false)
+  let ones = BigInt(digits: [UInt32](repeating: .max, count: 16), sign: false)
+  let power = BigInt(digits: [UInt32](repeating: 0, count: 16) + [1], sign: false)
   #expect(ones + BigInt(1) == power)
   #expect(power - BigInt(1) == ones)
   #expect(-power + BigInt(1) == -ones)
   #expect(ones + (-ones) == BigInt(0))
   #expect(power > ones)
   #expect(-power < -ones)
-  // (B^16 - 1)^2 = B^32 - 2*B^16 + 1, with B = 2^16.
-  let squareDigits: [UInt16] =
-    [1] + [UInt16](repeating: 0, count: 15)
-    + [0xfffe] + [UInt16](repeating: .max, count: 15)
+  // (B^16 - 1)^2 = B^32 - 2*B^16 + 1, with B = 2^32.
+  let squareDigits: [UInt32] =
+    [1] + [UInt32](repeating: 0, count: 15)
+    + [0xffff_fffe] + [UInt32](repeating: .max, count: 15)
   let square = BigInt(digits: squareDigits, sign: false)
   #expect(ones * ones == square)
   #expect(square / ones == ones)
@@ -104,27 +104,22 @@ private func checkAgainstInt(_ a: Int, _ b: Int) {
 @Test func bigIntKnownLargeArithmetic() {
   // Independent fixtures computed with Python's arbitrary-precision integers.
   let a = BigInt(
-    digits: [
-      0xcdef, 0x89ab, 0x4567, 0x0123, 0xcdef, 0x89ab,
-      0x4567, 0x0123, 0x3210, 0x7654, 0xba98, 0xfedc,
-    ], sign: false)
+    digits: [0x89ab_cdef, 0x0123_4567, 0x89ab_cdef, 0x0123_4567, 0x7654_3210, 0xfedc_ba98],
+    sign: false)
   let b = BigInt(
-    digits: [0xa987, 0xedcb, 0xdeff, 0x9abc, 0x5678, 0x1234, 0x0008], sign: false)
+    digits: [0xedcb_a987, 0x9abc_deff, 0x1234_5678, 0x0000_0008], sign: false)
   let sum = BigInt(
-    digits: [
-      0x7776, 0x7777, 0x2467, 0x9be0, 0x2467, 0x9be0,
-      0x456f, 0x0123, 0x3210, 0x7654, 0xba98, 0xfedc,
-    ], sign: false)
+    digits: [0x7777_7776, 0x9be0_2467, 0x9be0_2467, 0x0123_456f, 0x7654_3210, 0xfedc_ba98],
+    sign: false)
   let product = BigInt(
     digits: [
-      0x6009, 0x9411, 0x8f6f, 0xe634, 0x209c, 0x708f, 0x69b5,
-      0xf6d2, 0x98ad, 0x63cf, 0x6bd6, 0x8fac, 0x7424, 0x0848,
-      0x04b2, 0x8a1f, 0x74ce, 0x0905, 0x0008,
+      0x9411_6009, 0xe634_8f6f, 0x708f_209c, 0xf6d2_69b5, 0x63cf_98ad, 0x8fac_6bd6, 0x0848_7424,
+      0x8a1f_04b2, 0x0905_74ce, 0x0000_0008,
     ], sign: false)
   let quotient = BigInt(
-    digits: [0xc9e1, 0xdb24, 0x7aec, 0xb591, 0xbc55, 0x1f93], sign: false)
+    digits: [0xdb24_c9e1, 0xb591_7aec, 0x1f93_bc55], sign: false)
   let remainder = BigInt(
-    digits: [0xcf48, 0x4d94, 0x0ba4, 0xaaa0, 0x1ecf, 0xfb54, 0x0007], sign: false)
+    digits: [0x4d94_cf48, 0xaaa0_0ba4, 0xfb54_1ecf, 0x0000_0007], sign: false)
   #expect(a + b == sum)
   #expect(sum - a == b)
   #expect(sum - b == a)
@@ -140,6 +135,84 @@ private func checkAgainstInt(_ a: Int, _ b: Int) {
       #expect((lhs / rhs) * rhs + lhs % rhs == lhs)
       #expect(rhs / lhs == BigInt(0))
       #expect(rhs % lhs == rhs)
+    }
+  }
+}
+
+@Test func bigIntDivisionEstimateCorrections() {
+  // Independent quotient/remainder fixtures computed with Python integers.
+  let fixtures: [(dividend: [UInt32], divisor: [UInt32], quotient: [UInt32], remainder: [UInt32])] =
+    [
+      // The leading two divisor digits miss an overestimate: subtraction needs add-back.
+      (
+        [0x0000_0000, 0x0000_0001, 0x8000_0000, 0x8000_0000],
+        [0x0000_0001, 0x0000_0000, 0x8000_0000], [0x0000_0000, 0x0000_0001],
+        [0x0000_0000, 0x0000_0000, 0x8000_0000]
+      ),
+      // One estimate correction.
+      (
+        [0xa3b1_799d, 0x4668_5257, 0x3924_56de, 0xbc89_60a9],
+        [0x6c03_1199, 0x87a0_ca6e], [0x6b3d_a55e, 0x63dd_9b09, 0x0000_0001],
+        [0xdbc4_666f, 0x6f97_8bb6]
+      ),
+      // Two estimate corrections.
+      (
+        [0xa684_6099, 0xc64e_e6e3, 0x7701_f7bb, 0x97ac_6aa8],
+        [0xef43_613c, 0xc767_d76c], [0xfe77_72dc, 0xc2b8_83ef], [0x4c6c_1909, 0xbc51_b4ea]
+      ),
+      // The initial estimate exceeds a digit and must be capped.
+      (
+        [0xffff_ffff, 0xffff_fffe, 0x7fff_ffff],
+        [0xffff_ffff, 0x7fff_ffff], [0xffff_ffff], [0xffff_fffe, 0x7fff_ffff]
+      ),
+    ]
+  for fixture in fixtures {
+    let a = BigInt(digits: fixture.dividend, sign: false)
+    let b = BigInt(digits: fixture.divisor, sign: false)
+    let q = BigInt(digits: fixture.quotient, sign: false)
+    let r = BigInt(digits: fixture.remainder, sign: false)
+    for lhs in [a, -a] {
+      for rhs in [b, -b] {
+        let result = lhs.quotientAndRemainder(dividingBy: rhs)
+        #expect(result.quotient == (lhs.sign == rhs.sign ? q : -q))
+        #expect(result.remainder == (lhs.sign ? -r : r))
+      }
+    }
+  }
+}
+
+@Test func bigIntDivisionNormalizationAndLargeOperands() {
+  var state: UInt64 = 42
+  func nextDigit() -> UInt32 {
+    state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+    return UInt32(truncatingIfNeeded: state >> 32)
+  }
+  // Exercise every normalization shift, including one-digit divisors, and
+  // operands beyond machine width. Construct a = b*q + r with 0 <= r < b
+  // so the expected result does not depend on another division implementation.
+  for shift in 0..<32 {
+    for count in [1, 2, 3, 8, 32, 128] {
+      var divisorDigits = (0..<count).map { _ in nextDigit() }
+      divisorDigits[count - 1] = (nextDigit() | 0x8000_0000) >> shift
+      let divisor = BigInt(digits: divisorDigits, sign: false)
+      let randomQuotient = BigInt(digits: (0..<(count + 3)).map { _ in nextDigit() }, sign: false)
+      let randomRemainder = BigInt(
+        digits: (0..<(count - 1)).map { _ in nextDigit() }
+          + [nextDigit() % divisorDigits[count - 1]], sign: false)
+      for quotient: BigInt in [0, 1, 0xffff_ffff, 0x1_0000_0000, randomQuotient] {
+        for remainder in [BigInt(0), divisor - 1, randomRemainder] {
+          let dividend = divisor * quotient + remainder
+          for lhs in [dividend, -dividend] {
+            for rhs in [divisor, -divisor] {
+              let result = lhs.quotientAndRemainder(dividingBy: rhs)
+              #expect(result.quotient == (lhs.sign == rhs.sign ? quotient : -quotient))
+              #expect(result.remainder == (lhs.sign ? -remainder : remainder))
+              #expect(!result.quotient.digits.isEmpty || !result.quotient.sign)
+              #expect(!result.remainder.digits.isEmpty || !result.remainder.sign)
+            }
+          }
+        }
+      }
     }
   }
 }
@@ -206,7 +279,7 @@ private func checkAgainstInt(_ a: Int, _ b: Int) {
   #expect(BigInt(0).trailingZeroBitCount == BigInt(0).bitWidth)
   #expect(BigInt(-1).bitWidth == 1)
   #expect(BigInt(1).bitWidth == 2)
-  for exponent in [1, 15, 16, 31, 63, 64, 65, 127, 256] {
+  for exponent in [1, 15, 16, 31, 32, 33, 63, 64, 65, 127, 256] {
     let power = BigInt(1) << exponent
     #expect(power.bitWidth == exponent + 2)
     #expect((-power).bitWidth == exponent + 1)
