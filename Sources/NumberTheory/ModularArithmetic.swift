@@ -3,7 +3,7 @@ public enum ModInverseAlgorithm {
   case extendedEuclid
 }
 
-public protocol ModIntImpl<I>: Equatable {
+public protocol ModIntImpl<I>: Equatable, CustomStringConvertible {
   associatedtype I: Integer
 
   var value: I { get }
@@ -13,6 +13,10 @@ public protocol ModIntImpl<I>: Equatable {
 }
 
 extension ModIntImpl {
+  public var description: String {
+    return "(\(value) mod \(modulus))"
+  }
+
   public static func == (lhs: Self, rhs: Self) -> Bool {
     return lhs.value == rhs.value && lhs.modulus == rhs.modulus
   }

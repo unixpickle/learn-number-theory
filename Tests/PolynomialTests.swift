@@ -31,7 +31,7 @@ import Testing
 
 @Test func testPolynomialDivision() {
   for modulus in [2, 3, 5, 7] {
-    for _ in 0...20 {
+    for _ in 0...100 {
       let p1 = Polynomial<ModPrime<Int>>(
         coeffs: (0..<5).map { _ in
           .init(value: (0..<modulus).randomElement()!, modulus: modulus)
@@ -44,8 +44,41 @@ import Testing
         continue
       }
       let (quotient, remainder) = p1.quotientAndRemainder(dividingBy: p2)
-      #expect(remainder.degree < p2.degree)
+      #expect(remainder.coeffs.count < p2.coeffs.count)
       #expect(quotient * p2 + remainder == p1)
+    }
+  }
+}
+
+@Test func testPolynomialEuclid() {
+  for modulus in [2, 3, 5, 7] {
+    for _ in 0...20 {
+      let p1 = Polynomial<ModPrime<Int>>(
+        coeffs: (0..<5).map { _ in
+          .init(value: (0..<modulus).randomElement()!, modulus: modulus)
+        })
+      let p2 = Polynomial<ModPrime<Int>>(
+        coeffs: (0..<5).map { _ in
+          .init(value: (0..<modulus).randomElement()!, modulus: modulus)
+        })
+      let p3 = Polynomial<ModPrime<Int>>(
+        coeffs: (0..<5).map { _ in
+          .init(value: (0..<modulus).randomElement()!, modulus: modulus)
+        })
+
+      if p1.isZero || p2.isZero || p3.isZero {
+        continue
+      }
+
+      // Test known factor
+      let atLeastP1 = Polynomial.extendedEuclid(p1 * p2, p1 * p3).gcd
+      #expect(atLeastP1.degree >= p1.degree)
+      #expect(atLeastP1.quotientAndRemainder(dividingBy: p1).remainder.isZero)
+
+      let (gcd, a, b) = Polynomial.extendedEuclid(p1, p2)
+      #expect(a * p1 + b * p2 == gcd)
+      #expect(p1.quotientAndRemainder(dividingBy: gcd).remainder.isZero)
+      #expect(p2.quotientAndRemainder(dividingBy: gcd).remainder.isZero)
     }
   }
 }

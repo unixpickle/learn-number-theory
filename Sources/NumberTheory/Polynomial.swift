@@ -1,6 +1,26 @@
-public struct Polynomial<F: FieldElement>: Equatable {
+public struct Polynomial<F: FieldElement>: Equatable, CustomStringConvertible {
   public static var zero: Self { Self(coeffs: []) }
   public var isZero: Bool { coeffs.isEmpty }
+
+  public var description: String {
+    var components = [String]()
+    for (i, coeff) in coeffs.enumerated() {
+      if coeff.isZero {
+        continue
+      }
+      if i == 0 {
+        components.append("\(coeff)")
+      } else if i == 1 {
+        components.append("\(coeff)*x")
+      } else {
+        components.append("\(coeff)*x^\(i)")
+      }
+    }
+    if components.isEmpty {
+      return "0"
+    }
+    return components.joined(separator: " + ")
+  }
 
   /// The polynomial is defined as coeffs[0] + x*coeffs[1] + x^2*coeffs[2] ...
   /// The final element must be non-zero.
@@ -75,5 +95,33 @@ public struct Polynomial<F: FieldElement>: Equatable {
       remainder = remainder - factor * divisor
     }
     return (quotient, remainder)
+  }
+
+  /// Find a*x + b*y = gcd
+  public static func extendedEuclid(_ x: Self, _ y: Self) -> (gcd: Self, a: Self, b: Self) {
+    var x = x
+    var y = y
+    let one = x.quotientAndRemainder(dividingBy: x).quotient
+    let zero = Self.zero
+    var xCoeffs = (one, zero)
+    var yCoeffs = (zero, one)
+    while !y.isZero {
+      let (quotient, remainder) = x.quotientAndRemainder(dividingBy: y)
+      (xCoeffs, yCoeffs) = (
+        yCoeffs, (xCoeffs.0 - yCoeffs.0 * quotient, xCoeffs.1 - yCoeffs.1 * quotient)
+      )
+      (x, y) = (y, remainder)
+    }
+    return (gcd: x, a: xCoeffs.0, b: xCoeffs.1)
+  }
+}
+
+public struct FieldExtension<F: FieldElement>: Equatable {
+  public let value: Polynomial<F>
+  public let modulus: Polynomial<F>
+
+  public init(value: Polynomial<F>, modulus: Polynomial<F>) {
+    (self.value, _) = value.quotientAndRemainder(dividingBy: modulus)
+    self.modulus = modulus
   }
 }
