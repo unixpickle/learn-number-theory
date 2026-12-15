@@ -82,3 +82,32 @@ import Testing
     }
   }
 }
+
+@Test func testPolynomialFactor() {
+  for modulus in [2, 3, 5, 7] {
+    // x^2 + 1
+    let p1 = Polynomial<ModPrime<Int>>(coeffs: [
+      .init(value: 1, modulus: modulus),
+      .init(value: 0, modulus: modulus),
+      .init(value: 1, modulus: modulus),
+    ])
+
+    // x^3 + 1 = (x+1)*(x^2-x+1)
+    let p2 = Polynomial<ModPrime<Int>>(coeffs: [
+      .init(value: 1, modulus: modulus),
+      .init(value: 0, modulus: modulus),
+      .init(value: 0, modulus: modulus),
+      .init(value: 1, modulus: modulus),
+    ])
+
+    let field = FiniteField(
+      elements: (0..<modulus).map({ ModPrime(value: $0, modulus: modulus) }),
+      zero: ModPrime(value: 0, modulus: modulus),
+      one: ModPrime(value: 1, modulus: modulus)
+    )
+    let factors = (p1 * p2).factor(field: field)
+    #expect(
+      factors.reduce(Polynomial<ModPrime<Int>>(coeffs: [.init(value: 1, modulus: modulus)]), *)
+        == (p1 * p2))
+  }
+}

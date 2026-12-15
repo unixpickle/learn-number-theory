@@ -239,6 +239,7 @@ public struct ModPrime<I: Integer>: ModIntImpl {
 
 extension ModPrime: FieldElement {
   public var isZero: Bool { value == 0 }
+  public var isOne: Bool { value == 1 }
 
   public static func / (lhs: ModPrime<I>, rhs: ModPrime<I>) -> ModPrime<I> {
     return lhs * rhs.invert()

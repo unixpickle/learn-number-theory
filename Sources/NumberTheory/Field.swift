@@ -1,5 +1,6 @@
-public protocol FieldElement: Equatable {
+public protocol FieldElement: Equatable, Hashable {
   var isZero: Bool { get }
+  var isOne: Bool { get }
   static func * (lhs: Self, rhs: Self) -> Self
   static func + (lhs: Self, rhs: Self) -> Self
   static func - (lhs: Self, rhs: Self) -> Self

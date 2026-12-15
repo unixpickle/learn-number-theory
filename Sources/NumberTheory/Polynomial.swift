@@ -1,6 +1,7 @@
-public struct Polynomial<F: FieldElement>: Equatable, CustomStringConvertible {
+public struct Polynomial<F: FieldElement>: Equatable, Hashable, CustomStringConvertible {
   public static var zero: Self { Self(coeffs: []) }
   public var isZero: Bool { coeffs.isEmpty }
+  public var isOne: Bool { coeffs.count == 1 && coeffs[0].isOne }
 
   public var description: String {
     var components = [String]()
@@ -97,6 +98,34 @@ public struct Polynomial<F: FieldElement>: Equatable, CustomStringConvertible {
     return (quotient, remainder)
   }
 
+  public func factor(field: FiniteField<F>) -> [Self] {
+    if self.coeffs.count < 2 {
+      return [self]
+    }
+    // Depth first search over factors up to half our degree.
+    var nodes: [[F]] = [[]]
+    while let node = nodes.popLast() {
+      if node.count * 2 >= coeffs.count {
+        let polynomial = Self(coeffs: node)
+        if polynomial.degree > 0 {
+          let result = quotientAndRemainder(dividingBy: polynomial)
+          if result.remainder.isZero {
+            var terms = polynomial.factor(field: field)
+            if !result.quotient.isOne {
+              terms.append(contentsOf: result.quotient.factor(field: field))
+            }
+            return terms
+          }
+        }
+      } else {
+        for value in field.elements {
+          nodes.append(node + [value])
+        }
+      }
+    }
+    return [self]
+  }
+
   /// Find a*x + b*y = gcd
   public static func extendedEuclid(_ x: Self, _ y: Self) -> (gcd: Self, a: Self, b: Self) {
     var x = x
@@ -116,12 +145,40 @@ public struct Polynomial<F: FieldElement>: Equatable, CustomStringConvertible {
   }
 }
 
-public struct FieldExtension<F: FieldElement>: Equatable {
+public struct FieldExtension<F: FieldElement>: Equatable, FieldElement {
+  public var isZero: Bool { value.isZero }
+  public var isOne: Bool { value.isOne }
+
   public let value: Polynomial<F>
   public let modulus: Polynomial<F>
 
   public init(value: Polynomial<F>, modulus: Polynomial<F>) {
     (self.value, _) = value.quotientAndRemainder(dividingBy: modulus)
     self.modulus = modulus
+  }
+
+  public func inverse() -> Self {
+    let result = Polynomial<F>.extendedEuclid(value, modulus)
+    assert(result.gcd.isOne)
+    return Self(value: result.a, modulus: modulus)
+  }
+
+  public static func + (lhs: FieldExtension<F>, rhs: FieldExtension<F>) -> FieldExtension<F> {
+    assert(lhs.modulus == rhs.modulus)
+    return Self(value: lhs.value + rhs.value, modulus: rhs.modulus)
+  }
+
+  public static func - (lhs: FieldExtension<F>, rhs: FieldExtension<F>) -> FieldExtension<F> {
+    assert(lhs.modulus == rhs.modulus)
+    return Self(value: lhs.value - rhs.value, modulus: rhs.modulus)
+  }
+
+  public static func * (lhs: FieldExtension<F>, rhs: FieldExtension<F>) -> FieldExtension<F> {
+    assert(lhs.modulus == rhs.modulus)
+    return Self(value: lhs.value * rhs.value, modulus: rhs.modulus)
+  }
+
+  public static func / (lhs: FieldExtension<F>, rhs: FieldExtension<F>) -> FieldExtension<F> {
+    return lhs * rhs.inverse()
   }
 }
